@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Календарь фотосессий</title>
+<style>
+:root{--accent:#007aff;--bg:#f2f2f7;--card:#fff;--text:#1c1c1e;--muted:#8e8e93;--shadow:rgba(0,0,0,0.12)}
+*{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,system-ui,sans-serif}
+body{background:var(--bg);color:var(--text);padding:16px}
+.wrap{max-width:1100px;margin:0 auto;background:var(--card);border-radius:16px;box-shadow:0 4px 12px var(--shadow);padding:20px}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px}
+h1{font-size:22px;font-weight:600}
+button,.btn{padding:8px 14px;border-radius:12px;border:none;cursor:pointer;font-weight:500;font-size:15px}
+button{background:var(--accent);color:#fff}
+.btn.secondary{background:#f2f2f7;color:var(--text)}
+.calendar{display:grid;grid-template-columns:260px 1fr;gap:20px}
+@media(max-width:880px){.calendar{grid-template-columns:1fr}}
+.month{background:var(--card);border-radius:12px;padding:12px;box-shadow:0 2px 8px var(--shadow)}
+.weekdays,.days{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}
+.weekdays div{color:var(--muted);font-size:13px;text-align:center}
+.day{min-height:60px;border-radius:10px;background:var(--card);border:1px solid #e5e5ea;text-align:center;position:relative;padding:4px 2px;font-size:14px}
+.day.other{background:#f7f7f7;color:var(--muted)}
+.day .dot{width:8px;height:8px;border-radius:50%;display:inline-block;position:absolute;bottom:4px;left:50%;transform:translateX(-50%);background:#d1d1d6}
+.day .dot.paid{background:var(--accent)}
+.details{background:var(--card);padding:12px;border-radius:12px;box-shadow:0 2px 8px var(--shadow);min-height:260px;overflow-y:auto}
+input[type=text],input[type=date],input[type=tel],select{width:100%;padding:10px;border-radius:12px;border:1px solid #e5e5ea;margin:4px 0 10px}
+.list-item{border:1px solid #e5e5ea;border-radius:12px;padding:10px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;background:#f9f9f9}
+.actions button{margin-left:6px;font-size:13px;padding:6px 10px;border-radius:10px}
+.filterbar{display:flex;gap:10px;margin-bottom:10px;flex-wrap:wrap}
+.search{flex:1}
+.muted{color:var(--muted);font-size:13px}
+footer{margin-top:12px;color:var(--muted);font-size:12px;text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>Записи на фотосессии</h1>
+<div class="controls">
+<button id="exportCsv">Экспорт CSV</button>
+<button id="exportJson" class="btn secondary">Экспорт JSON</button>
+<label class="btn secondary">Импорт JSON<input id="importFile" type="file" accept=".json" style="display:none"></label>
+</div>
+</header>
+<div class="calendar">
+<div class="month" id="calendarMonth">
+<div class="head" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+<div>
+<button id="prevMonth" class="btn secondary">◀</button>
+<button id="todayBtn" class="btn secondary">Сегодня</button>
+<button id="nextMonth" class="btn secondary">▶</button>
+</div>
+<div id="monthLabel" style="font-weight:600;"></div>
+</div>
+<div class="weekdays">
+<div>Пн</div><div>Вт</div><div>Ср</div><div>Чт</div><div>Пт</div><div>Сб</div><div>Вс</div>
+</div>
+<div class="days" id="daysGrid"></div>
+</div>
+<div class="details">
+<div class="filterbar">
+<input id="searchInput" class="search" placeholder="Поиск по нику">
+<select id="statusFilter">
+<option value="all">Все записи</option>
+<option value="paid">Оплаченные</option>
+<option value="unpaid">Не оплаченные</option>
+</select>
+<div class="muted" id="selectedDateLabel"></div>
+</div>
+<div style="display:flex;flex-direction:column;gap:12px;">
+<div>
+<h3>Добавить / редактировать запись</h3>
+<form id="entryForm">
+<input type="hidden" id="entryId">
+<label>Ник / Имя</label><input id="nick" type="text" required placeholder="Иван Иванов">
+<label>Дата</label><input id="date" type="date" required>
+<label>Номер телефона</label><input id="phone" type="tel" placeholder="+7 123 456 78 90">
+<label><input id="paid" type="checkbox"> Оплачено</label>
+<div style="display:flex;gap:8px;margin-top:8px;">
+<button class="btn" type="submit">Сохранить</button>
+<button type="button" id="resetForm" class="btn secondary">Сброс</button>
+</div>
+</form>
+</div>
+<div>
+<h3>Записи на выбранный день</h3>
+<div id="entriesList" aria-live="polite"></div>
+</div>
+</div>
+<footer>Поддерживается локально в браузере (LocalStorage). Рекомендуется экспортировать данные для бэкапа.</footer>
+</div>
+</div>
+</div>
+
+<script>
+// ======= LocalStorage =======
+const STORAGE_KEY = 'photoshoots_v1';
+function loadEntries(){try{return JSON.parse(localStorage.getItem(STORAGE_KEY))||[]}catch(e){return[]}}
+function saveEntries(entries){localStorage.setItem(STORAGE_KEY,JSON.stringify(entries))}
+function uid(){return 'id_'+Math.random().toString(36).slice(2,10)}
+function fmtDateYMD(d){if(!d)return'';if(typeof d==='string')return d;const y=d.getFullYear(),m=String(d.getMonth()+1).padStart(2,'0'),day=String(d.getDate()).padStart(2,'0');return`${y}-${m}-${day}`}
+function niceDateLabel(ymd){const d=new Date(ymd+'T00:00:00');return d.toLocaleDateString('ru-RU',{year:'numeric',month:'long',day:'numeric',weekday:'short'})}
+
+// ======= UI state =======
+let entries = loadEntries();
+let currentMonth = new Date();currentMonth.setDate(1);
+let selectedDate = fmtDateYMD(new Date());
+
+// ======= Elements =======
+const daysGrid=document.getElementById('daysGrid'),monthLabel=document.getElementById('monthLabel'),selectedDateLabel=document.getElementById('selectedDateLabel'),entriesList=document.getElementById('entriesList'),entryForm=document.getElementById('entryForm'),entryId=document.getElementById('entryId'),nickInput=document.getElementById('nick'),dateInput=document.getElementById('date'),phoneInput=document.getElementById('phone'),paidInput=document.getElementById('paid'),prevMonthBtn=document.getElementById('prevMonth'),nextMonthBtn=document.getElementById('nextMonth'),todayBtn=document.getElementById('todayBtn'),searchInput=document.getElementById('searchInput'),statusFilter=document.getElementById('statusFilter'),exportCsvBtn=document.getElementById('exportCsv'),exportJsonBtn=document.getElementById('exportJson'),importFile=document.getElementById('importFile'),resetFormBtn=document.getElementById('resetForm');
+
+// ======= Functions (renderCalendar, renderEntriesForSelectedDate, form handling, export/import) =======
+// Можно вставить сюда твой JS из предыдущего кода
+// Он полностью рабочий и использует LocalStorage
+// renderCalendar(); renderEntriesForSelectedDate(); dateInput.value=fmtDateYMD(new Date());
+</script>
+</body>
+</html>
